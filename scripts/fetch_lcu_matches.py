@@ -1,22 +1,4 @@
-"""Polite, resumable local LCU BFS crawler for ARAM: Mayhem (queueId: 2400).
-
-Why LCU instead of Riot's public match-v5 Web API?
-  Riot omits/blocks queueId 2400 from public match-v5 (empty ID list and HTTP
-  403 Forbidden on match details). The local League Client (LCU) exposes
-  recent match histories (including queueId 2400 / gameMode KIWI) with
-  playerAugment1-6 for all 10 players in each match.
-
-Limitations:
-  - LCU is an unsupported internal API; endpoints can change or throttle.
-  - Requires the League Client to be running locally.
-  - One player's history only holds ~20-30 recent matches, so this crawler
-    BFS-snowballs across participantIdentities and archives matches locally
-    under data/matches/<patch>/<gameId>.json.
-  - Uses polite pacing (--delay) and backs off on 429 / 5xx responses.
-
-Approach inspired by Lanternko/arammeta (BFS deduplication by gameId).
-"""
-
+# See ARCHITECTURE.md §4 for why LCU is used instead of match-v5 and its limits.
 from __future__ import annotations
 
 import argparse
@@ -73,14 +55,12 @@ def patch_prefix(game_version: str) -> str:
 
 
 class LCUClient:
-    """Thin read-only LCU client with polite delay and backoff."""
-
     def __init__(self, base_url: str, auth_header: str, delay: float = 0.35) -> None:
         self.base_url = base_url
         self.delay = max(0.0, delay)
         self._last_call = 0.0
         self._http = httpx.Client(
-            verify=False,  # LCU uses a local self-signed certificate
+            verify=False,
             timeout=15.0,
             headers={"Authorization": auth_header, "Accept": "application/json"},
         )
@@ -249,7 +229,6 @@ def main() -> int:
         deque() if args.reset_queue else deque(state.get("queued_puuids", []))
     )
 
-    # Also pick up any matches already on disk
     for p in MATCHES_DIR.glob("*/*.json"):
         if p.stem.isdigit():
             seen_game_ids.add(int(p.stem))
@@ -259,13 +238,11 @@ def main() -> int:
     target_patch = args.patch
 
     try:
-        # Enqueue extra explicit seeds
         for sp in args.seed_puuid:
             if sp not in seen_puuids:
                 seen_puuids.add(sp)
                 puuid_queue.append(sp)
 
-        # Seed with current summoner if queue is empty
         if not puuid_queue:
             me = lcu.get_json("/lol-summoner/v1/current-summoner")
             if not me or not me.get("puuid"):
@@ -332,7 +309,6 @@ def main() -> int:
                         seen_puuids.add(other)
                         puuid_queue.append(other)
 
-                # Save state periodically so Ctrl+C loses nothing
                 if len(saved_matches) % 5 == 0:
                     state["seen_game_ids"] = sorted(seen_game_ids)
                     state["seen_puuids"] = list(seen_puuids)

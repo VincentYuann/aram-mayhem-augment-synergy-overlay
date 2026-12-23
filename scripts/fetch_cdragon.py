@@ -1,14 +1,3 @@
-"""Fetch and cache CommunityDragon metadata and icons for ARAM: Mayhem (KIWI).
-
-Outputs under data/cdragon/:
-  raw/cherry-augments.json
-  raw/augment-lists.json
-  raw/arena_en_us.json
-  raw/queues.json
-  mayhem_augments.json   (joined KIWI augment catalog with rarity, tags, descriptions, icon paths)
-  icons/*.png            (downloaded small & large icon assets for KIWI augments)
-"""
-
 from __future__ import annotations
 
 import json
