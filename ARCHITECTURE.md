@@ -45,8 +45,12 @@ This document records the key technical choices, alternatives considered, and tr
   - **MMR bias:** Starting from one player's lobby skews toward that player's skill bracket; seed from multiple players/ranks later (e.g., via `league-v4` + `account-v1`).
   - **Public distribution note:** If ever shipped publicly using LCU endpoints, Riot requires documenting which LCU endpoints are used on the Developer Portal.
 - **Keeping data fresh per patch:**
-  - Partition archived matches by `major.minor` patch prefix (e.g., `data/matches/16.24/`).
-  - On each new patch: re-run `scripts/fetch_cdragon.py` to refresh augment metadata/icons, detect the new `gameVersion` prefix, and run `scripts/fetch_lcu_matches.py --reset-queue` (can be triggered manually or via Windows Task Scheduler while the League Client is open).
+  - Partition archived matches by `major.minor` patch prefix (e.g., `data/matches/16.24/`), so hotfixes stay together and old patches are kept locally (gitignored) rather than deleted.
+  - On each new patch: check CommunityDragon `content-metadata.json` → re-run `scripts/fetch_cdragon.py` if changed → run `scripts/fetch_lcu_matches.py --reset-queue` (orchestrated by `scripts/update_patch_data.py`, which skips silently if the League Client isn't open).
+  - *Recency weighting:* on day 1 of a new patch with few games, keep the previous patch at a lower weight (`0.3×–0.5×`) as a warm start and fade it out as new-patch matches accumulate.
+  - *Cooldown & caps (no spamming during a 1-month patch):* only crawl if `> 24h` since the last crawl or still below the target cap (e.g., `1,000` matches); only retrain when new matches grow meaningfully (e.g., `+100` or `+10%`).
+  - *Expected timings:* patch check `~1s`, CommunityDragon refresh `~2s` (icons cached), offline train `~1–10s` on CPU, LCU crawl `~1–2 min` per 100 matches.
+  - *Triggering:* startup auto-check + manual `"Refresh Data"` button in the overlay UI (Step 5), or a Windows shortcut / Task Scheduler running `uv run python scripts/update_patch_data.py`.
 - **Optional community benchmark (cross-check only):**
   - [`Lanternko/arammeta`](https://github.com/Lanternko/arammeta) (`arammeta.com/api/tier-list.json`, current patch only; requires clickable `"Data: AramMeta"` attribution if its numbers are shown, light access per patch, never republish raw tables).
   - [`czgreat/aramhex-data`](https://github.com/czgreat/aramhex-data) (versioned patch snapshots under `patches/<patch>/normal/`).
@@ -63,6 +67,9 @@ This document records the key technical choices, alternatives considered, and tr
 - **Evaluation:** **80% train / 20% test split by `matchId`** (ideally older matches = train, newer = test), evaluating both models on the exact same unseen test set using `log-loss` / `ROC-AUC`.
 - **Baseline:** Simple smoothed counts per `(champion, augment)` (~20 lines). Quick sanity check and benchmark to prove ML helps.
 - **ML model:** Lightweight tabular model (compare **Logistic Regression / Ridge** for sparse IDs vs. **LightGBM / XGBoost** for mixed features). CPU inference takes ~1–5 ms (screen capture/OCR is the real bottleneck).
+- **Modeling notes (credit assignment & rarity):**
+  - Joint regression (Logistic Regression / Ridge) fits all augments on a board simultaneously so strong cards separate from weak ones riding along; `slot` (`playerAugment1–6`) helps control for game-length / win-more bias.
+  - Compute **S–D tiers separately within each rarity pool** (`kSilver` vs. `kSilver`, `kGold` vs. `kGold`, `kPrismatic` vs. `kPrismatic`) while keeping `rarity` as a feature in the model.
 - **Known caveats:** One augment only explains a small part of a 5v5 game (expect ROC-AUC roughly `0.52–0.58`), and later augments have game-length / "win-more" bias.
 
 ## 7. Overlay UI: PyQt vs. Electron
