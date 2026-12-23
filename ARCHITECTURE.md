@@ -74,3 +74,10 @@ This document records the key technical choices, alternatives considered, and tr
 - Stick to **pre-game / static S–D tier ratings and synergy tags** across all 3 offered cards—don't dictate picks or automate gameplay.
 - Give players helpful info and choices rather than telling them what to click.
 - Never commit or embed API keys (`.env` is `.gitignore`d; public repo follows bring-your-own-key).
+
+## Community References
+Helpful open-source repos discovered while validating the ARAM: Mayhem (`queueId: 2400` / `KIWI`) data pipeline:
+- [`Lanternko/arammeta`](https://github.com/Lanternko/arammeta) — LCU BFS snowball crawler (`src/aram_nn/lcu/`), stats engine (`scripts/tierlist_engine.py`), and current-patch JSON benchmark (`arammeta.com/api/tier-list.json`; requires clickable `"Data: AramMeta"` attribution if its numbers are displayed).
+- [`czgreat/aramhex-data`](https://github.com/czgreat/aramhex-data) — patch-versioned ARAM: Mayhem aggregate datasets (`patches/<patch>/normal/`, `DATA-SOURCES-16.24.md`) useful for schema and sample-size cross-checks.
+- [`arammayhem/aram-mayhem-data`](https://github.com/arammayhem/aram-mayhem-data) — public index/notes repo for `arammayhem.com` patch tracking and pick-rate/combo references.
+- [`Yhprum/mayhem-tracker`](https://github.com/Yhprum/mayhem-tracker) — open-source local LCU ARAM: Mayhem match-history tracker (SQLite storage pattern).
