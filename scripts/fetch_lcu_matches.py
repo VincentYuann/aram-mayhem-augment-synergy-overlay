@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import re
+import subprocess
 import time
 from collections import Counter, deque
 from pathlib import Path
@@ -16,35 +18,28 @@ MATCHES_DIR = ROOT / "data" / "matches"
 STATE_PATH = MATCHES_DIR / "crawl_state.json"
 CATALOG_PATH = ROOT / "data" / "cdragon" / "mayhem_augments.json"
 
-DEFAULT_LOCKFILES = [
-    Path(r"C:\Riot Games\League of Legends\lockfile"),
-    Path(r"D:\Riot Games\League of Legends\lockfile"),
-    Path(r"E:\Riot Games\League of Legends\lockfile"),
-]
-
-
-def find_lockfile(explicit: str | None = None) -> Path:
-    if explicit:
-        p = Path(explicit)
-        if p.exists():
-            return p
-        raise SystemExit(f"Lockfile not found: {p}")
-    for p in DEFAULT_LOCKFILES:
-        if p.exists():
-            return p
-    raise SystemExit(
-        "League Client lockfile not found. Make sure the League Client is open, "
-        "or pass --lockfile <path>."
+def discover_lcu_credentials() -> tuple[str, str]:
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "(Get-CimInstance Win32_Process -Filter \"Name='LeagueClientUx.exe'\").CommandLine",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
-
-
-def parse_lockfile(path: Path) -> tuple[str, str]:
-    parts = path.read_text(encoding="utf-8").strip().split(":")
-    if len(parts) < 5:
-        raise SystemExit(f"Unexpected lockfile format in {path}")
-    port, password, proto = parts[2], parts[3], parts[4]
+    cmdline = result.stdout.strip()
+    if not cmdline:
+        raise SystemExit("LeagueClientUx.exe is not running. Open the League Client first.")
+    port_match = re.search(r"--app-port=(\d+)", cmdline)
+    token_match = re.search(r'--remoting-auth-token=([^\s"]+)', cmdline)
+    if not port_match or not token_match:
+        raise SystemExit("Could not extract --app-port or --remoting-auth-token from LeagueClientUx.exe.")
+    port, password = port_match.group(1), token_match.group(1)
     token = base64.b64encode(f"riot:{password}".encode("ascii")).decode("ascii")
-    return f"{proto}://127.0.0.1:{port}", f"Basic {token}"
+    return f"https://127.0.0.1:{port}", f"Basic {token}"
 
 
 def patch_prefix(game_version: str) -> str:
@@ -210,7 +205,6 @@ def main() -> int:
     parser.add_argument(
         "--seed-puuid", action="append", default=[], help="Extra seed PUUID(s) to enqueue"
     )
-    parser.add_argument("--lockfile", default=None, help="Explicit path to League lockfile")
     parser.add_argument(
         "--reset-queue",
         action="store_true",
@@ -218,8 +212,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    lockfile_path = find_lockfile(args.lockfile)
-    base_url, auth_header = parse_lockfile(lockfile_path)
+    base_url, auth_header = discover_lcu_credentials()
     MATCHES_DIR.mkdir(parents=True, exist_ok=True)
 
     state = load_state()

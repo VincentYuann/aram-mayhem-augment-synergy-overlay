@@ -33,7 +33,7 @@ This document records the key technical choices, alternatives considered, and tr
   - Arena (`queueId: 1700`, `CHERRY`) returns `200`, but its augment IDs do not match the `KIWI` catalog (`0/35` matched `mayhem_augments.json`).
   - `spectator-v5` and `127.0.0.1:2999/liveclientdata/*` do not expose augments.
 - **Chosen primary collector (`scripts/fetch_lcu_matches.py`):** Local League Client (LCU) read-only BFS crawler (approach inspired by [`Lanternko/arammeta`](https://github.com/Lanternko/arammeta)).
-  - Reads the local `lockfile` while the League Client is running (`https://127.0.0.1:<port>` with local basic auth).
+  - Dynamically detects the running League Client's local port and temporary auth token from the process (instead of reading `lockfile` from a hardcoded install path, so it works on any drive).
   - `GET /lol-match-history/v1/products/lol/{puuid}/matches` returns recent matches for **any** player in the lobby (including `queueId: 2400` / `gameMode: "KIWI"`).
   - `GET /lol-match-history/v1/games/{gameId}` returns all 10 players, `championId`, `win`, `playerAugment1–6` (which match `mayhem_augments.json` IDs 100%), and `participantIdentities` (next BFS `puuid`s).
   - Archives raw matches under `data/matches/<patch>/<gameId>.json` with resumable BFS state in `data/matches/crawl_state.json`, so matches stay saved after scrolling off the client.
