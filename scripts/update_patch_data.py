@@ -41,10 +41,11 @@ def run_script(script_name: str, extra_args: list[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--max-matches", type=int, default=50)
-    parser.add_argument("--delay", type=float, default=0.4)
+    parser.add_argument("--max-matches", type=int, default=500)
+    parser.add_argument("--delay", type=float, default=0.25)
     parser.add_argument("--force-cdragon", action="store_true")
     parser.add_argument("--skip-crawl", action="store_true")
+    parser.add_argument("--skip-dataset", action="store_true")
     args = parser.parse_args()
 
     latest_patch = fetch_latest_patch()
@@ -84,6 +85,12 @@ def main() -> int:
 
     run_script("fetch_lcu_matches.py", crawl_args)
     write_last_patch(latest_patch)
+
+    if not args.skip_dataset:
+        patch_matches_dir = DATA_DIR / "matches" / latest_patch
+        if patch_matches_dir.exists() and any(patch_matches_dir.glob("*.json")):
+            print(f"Rebuilding dataset for patch {latest_patch} ...")
+            run_script("build_dataset.py", ["--patch", latest_patch])
     return 0
 
 

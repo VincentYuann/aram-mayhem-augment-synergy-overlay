@@ -119,6 +119,31 @@ def load_catalog_by_id() -> dict[int, dict[str, Any]]:
     return {int(item["id"]): item for item in items}
 
 
+def collect_recent_cached_puuids(exclude: set[str], limit: int = 100) -> list[str]:
+    files = sorted(
+        (p for p in MATCHES_DIR.glob("*/*.json") if p.stem.isdigit()),
+        key=lambda p: int(p.stem),
+        reverse=True,
+    )
+    found: list[str] = []
+    seen = set(exclude)
+    for path in files:
+        if len(found) >= limit:
+            break
+        try:
+            detail = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for pi in detail.get("participantIdentities", []):
+            puuid = pi.get("player", {}).get("puuid")
+            if puuid and puuid not in seen:
+                seen.add(puuid)
+                found.append(puuid)
+                if len(found) >= limit:
+                    break
+    return found
+
+
 def summarize_matches(matches: list[dict[str, Any]]) -> None:
     catalog = load_catalog_by_id()
     versions = Counter()
@@ -250,7 +275,22 @@ def main() -> int:
             f"cached={len(seen_game_ids)}, queued_players={len(puuid_queue)}"
         )
 
-        while puuid_queue and len(saved_matches) < args.max_matches:
+        fallback_used = False
+        while len(saved_matches) < args.max_matches:
+            if not puuid_queue:
+                if not fallback_used and len(saved_matches) == 0:
+                    fallback_used = True
+                    fallback = collect_recent_cached_puuids(seen_puuids)
+                    if fallback:
+                        for fp in fallback:
+                            seen_puuids.add(fp)
+                            puuid_queue.append(fp)
+                        print(
+                            f"Queue empty with 0 new matches; fallback seeded "
+                            f"{len(fallback)} recent cached players."
+                        )
+                        continue
+                break
             puuid = puuid_queue.popleft()
             hist = lcu.get_json(
                 f"/lol-match-history/v1/products/lol/{puuid}/matches",
