@@ -20,6 +20,7 @@ BASE_GAME_DATA = (
 RAW_ENDPOINTS: dict[str, str] = {
     "cherry-augments.json": f"{BASE_GAME_DATA}/v1/cherry-augments.json",
     "augment-lists.json": f"{BASE_GAME_DATA}/v1/augment-lists.json",
+    "champion-summary.json": f"{BASE_GAME_DATA}/v1/champion-summary.json",
     "queues.json": f"{BASE_GAME_DATA}/v1/queues.json",
     "arena_en_us.json": "https://raw.communitydragon.org/latest/cdragon/arena/en_us.json",
 }
