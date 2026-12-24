@@ -12,18 +12,22 @@ Personal, local ARAM: Mayhem (`queueId: 2400`) augment tier and synergy referenc
 
 ## Roadmap
 
-1. **Fetch & Cache Data (Python):** Download CommunityDragon's augment map (`cherry-augments.json`, `augment-lists.json` for `KIWI` / ARAM: Mayhem) and icons into `data/`. Use `RIOT_API_KEY` from `.env` (`account-v1`, `match-v5`, `queueId: 2400`) with rate-limiting (`100 req / 2 min`, `Retry-After`) to crawl an initial batch of matches across multiple players/lobbies.
-2. **Explore & Build Dataset (Python):** Join `playerAugment1–4` IDs with CommunityDragon names, rarity, tags, champion, team comp, patch, and slot. Split **80% train / 20% test by `matchId`** (ideally chronological).
+1. **Fetch & Cache Data (Python — done):** We initially tried Riot's official cloud API (`match-v5`), but it blocks ARAM: Mayhem (`queueId: 2400`) with `403 Forbidden`. After checking how community repos solved this, we switched to a polite, read-only local League Client (LCU) crawler (`scripts/fetch_lcu_matches.py`) paired with CommunityDragon metadata and icons (`scripts/fetch_cdragon.py`), orchestrated by `scripts/update_patch_data.py`.
+2. **Explore & Build Dataset (Python — done):** Join `playerAugment1–6` IDs with CommunityDragon names, rarity, tags, champion names/roles, team comp, patch, and slot (`scripts/build_dataset.py`). Split **80% train / 20% test by `gameId`** chronologically so no match leaks across splits.
 3. **Train & Benchmark Models (Python):** Compare a **v1 smoothed-count baseline** against **v2 tabular ML** (Logistic Regression / Ridge and/or LightGBM) on the same 80/20 split using `log-loss` / `ROC-AUC`. Export the best model and S–D tier mapping (no raw win rates).
 4. **Live Detection (Python):** Poll `https://127.0.0.1:2999/liveclientdata/activeplayer` for live champion/team context, and capture the 3 augment card regions at ~2–5 FPS (or hotkey) using icon matching + OCR fallback.
 5. **Overlay UI (`PyQt` or `Electron`):** Display S–D tier badges and synergy tags for all 3 offered cards in a transparent, always-on-top, click-through window (Borderless Windowed mode).
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — key design decisions and tradeoffs (CommunityDragon vs. local `.wad` extraction, standalone vs. Overwolf, detection, ML baseline vs. v2, PyQt vs. Electron).
+These docs preserve our architectural decisions, data discoveries, and tradeoffs in plain English (easy to revisit later or review for interviews):
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — why we pivoted from Riot's cloud API (`403`) to a local read-only crawler, CommunityDragon vs. local file extraction, standalone vs. Overwolf, live detection, ML plan, and UI options.
+- [DATA_NOTES.md](DATA_NOTES.md) — what each downloaded and generated file contains, edge cases found in real match data (e.g., Guest of Honor augments), and how the CSV tables are structured.
+- [CRAWLER_EXPERIMENTS.md](CRAWLER_EXPERIMENTS.md) — how we studied community repos, questioned our crawler's speed/bias/RAM usage, tested 5 live approaches (`bfs`, `id-gap`, and `hybrid` variants), and picked the best tradeoffs without using internal auth tokens.
 
 ## Notes
 
-- Uses official Riot APIs (`account-v1`, `match-v5`), [CommunityDragon](https://raw.communitydragon.org/) for augment metadata/icons, and local Live Client Data (`127.0.0.1:2999`) / screen capture.
+- Uses [CommunityDragon](https://raw.communitydragon.org/) for static metadata/icons, read-only local League Client endpoints (`127.0.0.1`) for match history (since cloud `match-v5` returns `403` for `queueId: 2400`), and local Live Client Data (`127.0.0.1:2999`) / screen capture for live detection.
 - No memory reading, DLL injection, gameplay automation, or raw augment win-rate display.
 - Not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.
