@@ -71,3 +71,14 @@ All three complementary modes live in [scripts/fetch_lcu_matches.py](scripts/fet
   ```
   `62.9 matches/min`, `21/24` UTC hours across 8.6 days, max `9` games/player (~12 MB RAM per seed history).
 - **Future optional upgrade (#6):** Add a `--history-budget` auto-switch in `hybrid` that automatically flips to Strided `id-gap` once a session's history count or RAM delta hits a ceiling, plus binary-search patch boundary detection and per-match `crawl_source` tagging for bias auditing.
+
+## 6. 400-Match Follow-Up (Building Clean 500 vs 500 vs 500 ML Samples)
+To compare modes inside Step 3 ML (`data/matches/mode_manifests.json`), we collected `+400` more matches of each winning mode (`0` errors, `0` `429`s):
+
+| Run (+400 matches) | Speed | Req / match | Histories | Unique / 4,000 seats | Max by 1 player | Time span (UTC hrs) | Measured RAM Δ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Strided `id-gap`** | 41.3 / min | 3.85 (`759` `404`) | **0** | **`3,973` (`99.3%`)** | **2** | 102.3h (`22/24`) | **`+301.4 MB`** |
+| **Strided 1-seed `hybrid`** | **63.8 / min** | **1.77** (`211` `404`) | 45 | `3,336` (`83.4%`) | **9** | **305.3h (`24/24`)** | **`+391.6 MB`** |
+
+- **Empirical RAM correction:** On a 400-match run, `id-gap` was **not literally 0 MB** — it grew **`+301.4 MB`** (~0.75 MB/saved match, likely from caching ~782 `200 OK` match details), while `hybrid` grew **`+391.6 MB`** (~0.98 MB/saved match — only ~90 MB more for 45 player histories). Both stayed very healthy (`1,491 → 2,181 MB` across 800 matches).
+- **Clean manifest ready for Step 3 (`data/matches/mode_manifests.json`):** `bfs=2,072`, `strided_id_gap=500`, `strided_hybrid=500`, `plain_id_gap=100`, `uncapped_hybrid=100` (**3,272** raw JSONs → **3,224 valid matches**, `32,240` player rows, `135,211` augment picks).
