@@ -20,7 +20,7 @@ Personal, local ARAM: Mayhem (`queueId: 2400`) augment tier and synergy referenc
 
 ## Documentation
 
-These docs preserve our architectural decisions, data discoveries, and tradeoffs in plain English (easy to revisit later or review for interviews):
+These docs preserve our architectural decisions, data discoveries, and tradeoffs in plain English:
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — why we pivoted from Riot's cloud API (`403`) to a local read-only crawler, CommunityDragon vs. local file extraction, standalone vs. Overwolf, live detection, ML plan, and UI options.
 - [DATA_NOTES.md](DATA_NOTES.md) — what each downloaded and generated file contains, edge cases found in real match data (e.g., Guest of Honor augments), and how the CSV tables are structured.
