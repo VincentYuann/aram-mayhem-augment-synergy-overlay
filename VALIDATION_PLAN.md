@@ -2,6 +2,18 @@
 
 This document records how we evaluate crawler choices, sample sizes, bias vs. variance tradeoffs, and ML models for ARAM: Mayhem (`queueId: 2400` / `KIWI`) — so every decision is backed by fair, leak-free comparisons rather than guesswork.
 
+## Quick Roadmap (Plain English)
+
+Instead of picking a huge match count upfront, we work in small steps and stop once more data stops helping:
+
+1. **Start with the `3,224` matches we already have.** Make sure the pipeline works cleanly (no shared games between train and test), exclude Guest of Honor cards from tier cutoffs, and tune simple settings first (which features we include, how strongly we keep rare pairs from dominating) — fixing settings is free and much faster than crawling for hours.
+2. **Grow the dataset in steps, not all at once.** Move from `3k → 10k → 20k` (and only go higher if scores keep improving). For v1 (`champion + augment`), `10k–20k` matches is usually plenty; `30k–100k` is only worth considering if we later build v2 (augment-to-augment combos).
+3. **Check every step against three references:**
+   - **Our unseen, unbiased test games** (the main grade — tells us if predictions actually hold up).
+   - **The simple baseline math** (tells us whether ML is actually worth keeping).
+   - **Community tier lists + our own games** (a sanity check to catch obvious mistakes or flipped labels — not something we blindly copy).
+4. **Stop when scores level off and export `tiers-<patch>.json`.** Keep whichever wins (ML or simple baseline) and put it straight into the overlay.
+
 ## 1. Why We Built Our Own Collector (Community Resources Check)
 
 Before designing any validation or ML pipeline, we verified what existing resources actually provide:
@@ -106,3 +118,20 @@ These are **guardrails**, not the primary grading metric or training target:
 | **Crawler bias** | `bfs` ≈ `strided_hybrid` ≈ `strided_id_gap` within CI | `bfs` drops clearly behind unbiased modes on shared holdout |
 | **Community sanity check** | Broad agreement on clear S-tier and D-tier outliers | Inverted tiers, unresolved IDs, or `GoH_*` distorting `kGold` |
 | **Learning curve** | Held-out error drops smoothly with more data | Curve flat (stop crawling) or diverging from train (overfitting) |
+
+---
+
+## 6. Step 3 Outputs, Graphs & Export Gate
+
+When running Step 3, save concrete evidence so results are easy to inspect at a glance:
+
+- **Results table:** Compare `Baseline` vs. each ML model on the exact same held-out test set with `log-loss`, `ROC-AUC`, **95% `game_id`-bootstrap CIs** (e.g., 1,000 resamples), and `%` of resamples where the winner beats the runner-up.
+- **Comparison charts** (save under `docs/figures/` and embed the best ones in `README.md` once generated):
+  1. `01_crawler_bias.png` — UTC hour distribution & player repeat counts (`bfs` vs. `strided_hybrid` vs. `strided_id_gap`).
+  2. `02_learning_curve.png` — held-out `log-loss` / `ROC-AUC` as sample size grows (`500 → 3k → 10k → 20k`).
+  3. `03_roc_calibration.png` — ROC and calibration curves for Baseline vs. ML models on the held-out 20%.
+  4. `04_feature_drivers.png` — top augment, champion, `slot`, and `rarity` effects (coefficients or SHAP).
+  5. `05_community_sanity_check.png` — within-rarity S–D tier comparison vs. `arammeta` / `aramhex-data`.
+- **Hard export gate in `train.py`:** Only write `tiers-<patch>.json` if `overlap_game_ids == 0`, `Test ROC-AUC > 0.50`, and `Test log-loss < 0.6931` (better than a 50/50 guess).
+- **Basic data tests:** Small `pytest` check confirming schema, zero unresolved augment IDs, and `GoH_*` flags before training.
+- **Later (Step 5):** Add one live overlay screenshot at the top of `README.md` and publish `tiers-<patch>.json` via **GitHub Releases**.

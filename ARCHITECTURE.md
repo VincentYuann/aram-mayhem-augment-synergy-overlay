@@ -77,6 +77,34 @@ This document records the key technical choices, alternatives considered, and tr
 - **PyQt6 / PySide6:** Single Python process (data + detection + UI), lighter (~50–100 MB RAM), better for older/budget laptops; clunkier styling than CSS.
 - **Electron + Python worker:** Plays to web/full-stack strengths (HTML/CSS/Tailwind/React), heavier (~150–300 MB RAM, roughly 1–2 Chrome tabs), needs a tiny local IPC bridge.
 
+## 8. Post-Training Serving, Delivery & Clarifications
+
+### Baseline vs. v1 vs. v2 (No Label Mixup)
+These three refer to **what information the rating uses**, separate from how users download the files:
+
+| Stage | Inputs | Uses ML? | Total combos | How the overlay gets ratings |
+|---|---|---|---|---|
+| **Baseline** | `(champion, augment)` | **No** (smoothed-count math) | ~40,630 *(~150 KB)* | **Baseline-populated `tiers-<patch>.json`** (yardstick in Step 3 to prove whether ML actually improves over simple averages). |
+| **v1 (current plan)** | `(champion, augment, rarity)` | **Yes** (winning trained ML model) | ~40,630 *(~150 KB)* | **ML-populated `tiers-<patch>.json`** right after training (`< 1 ms` lookup, identical to live `model.predict()`, no ML runtime needed in the overlay). |
+| **v2 (optional later)** | `(champion, augment, already-picked augments, team comp)` | **Yes** (winning trained ML model) | Billions *(too large for JSON)* | **Live `model.predict()`** on CPU (~1–5 ms; screen capture/OCR at 30–150 ms is the real bottleneck). |
+
+- **Why test ML when community repos use baseline math?** We start with a smoothed-count baseline (just like `arammeta` and `aramhex-data`) because simple baselines should always come first. We test ML against it on the same chronological holdout to see whether ML actually pays off on real limits of simple counts—**credit assignment** (all 4 augments in a win share `win = 1`), **game-length / `slot` bias**, and **sparse `(champion, augment)` noise**. We only ship ML if it beats the baseline on unseen matches; if it ties or loses, we keep the simpler baseline-populated JSON.
+- **v1 JSON vs. live inference:** For v1, pre-baked `tiers-<patch>.json` (baseline-populated or ML-populated) is strictly better than live inference—identical predictions, `< 1 ms` lookup, and no ML libraries required at runtime. Live inference is only needed if we later build v2 (where combinations are too large to store in JSON).
+- **Community repos (`arammeta`, `aramhex-data`):** Use **baseline-style statistical aggregation** (win/pick rates + smoothing/shrinkage + `low_sample` flags), not live ML inference.
+- **Is live ML inference inconsistent?** **No.** Once a model is trained and saved, `model.predict()` is **100% deterministic**—calling it on the same inputs always returns the exact same score. In v1, `tiers.json` matches live `model.predict()` identically. A rating only changes if you retrain on new data/patches, or (in v2) when your in-game inputs change (e.g., after picking a new augment).
+- **What if ML loses to (or ties) the baseline?** Not wasted work—every other part of the pipeline (crawler, cleaning, GoH flags, split, `tiers.json` export, live detection, overlay UI) is **100% reusable**. Shipping the simpler smoothed-count baseline inside `tiers.json` is a valid engineering outcome if it generalizes best.
+
+### Distribution: GitHub Releases vs. Build Locally
+Avoid committing raw match JSONs (contains player `puuid`s, large) or binary model files straight into git history every patch. Instead, publish per-patch outputs as **GitHub Releases** (`github.com/<user>/<repo>/releases`, e.g., tag `patch-16.24` with `tiers-16.24.json` and optionally the v2 model file—**never** raw win rates or `.env` keys).
+
+This supports two clean user paths that produce the **exact same `tiers-<patch>.json` format**:
+- **Instant (Recommended — friends & family):** 1-click download of `tiers-<patch>.json` from the latest GitHub Release → launch overlay immediately (zero crawling, zero training).
+- **Build Locally (power users):** Run the crawler → build dataset → train ML pipeline → generate your own `tiers-<patch>.json` → launch the same overlay.
+
+### Compliance Notes (v1 vs. v2 & LCU)
+- **v1 vs. v2:** Riot's phrasing favors *"static data available prior to the game."* v1 fits that cleanly. v2 (adapting mid-game to already-picked augments) is closer to a **gray area**, so it stays strictly optional and informational (S–D tiers / synergy tags across all 3 offered cards, no pick dictation, no raw win rates, no automation).
+- **LCU disclosure:** Riot asks **registered, mass-distributed** Developer Portal apps to document which LCU endpoints they call. For a small personal / friends-and-family open-source repo, keeping read-only LCU usage clearly documented in `ARCHITECTURE.md` (with zero JWT/SGP tokens and zero raw win rates) is sufficient.
+
 ## Compliance Boundaries
 - **No raw augment win rates** anywhere (websites, apps, or overlays).
 - Stick to **pre-game / static S–D tier ratings and synergy tags** across all 3 offered cards—don't dictate picks or automate gameplay.
