@@ -25,6 +25,7 @@ These docs preserve our architectural decisions, data discoveries, and tradeoffs
 - [ARCHITECTURE.md](ARCHITECTURE.md) — why we pivoted from Riot's cloud API (`403`) to a local read-only crawler, CommunityDragon vs. local file extraction, standalone vs. Overwolf, live detection, ML plan, and UI options.
 - [DATA_NOTES.md](DATA_NOTES.md) — what each downloaded and generated file contains, edge cases found in real match data (e.g., Guest of Honor augments), and how the CSV tables are structured.
 - [CRAWLER_EXPERIMENTS.md](CRAWLER_EXPERIMENTS.md) — how we studied community repos, questioned our crawler's speed/bias/RAM usage, tested 5 live approaches (`bfs`, `id-gap`, and `hybrid` variants), and picked the best tradeoffs without using internal auth tokens.
+- [VALIDATION_PLAN.md](VALIDATION_PLAN.md) — how we verify community resources, compare crawlers on a shared unbiased holdout, check sample sizes/overfitting/learning curves, bake off ~5 ML model families on a chronological 80/20 split, and sanity-check results against community tier lists and personal games.
 
 ## Notes
 
