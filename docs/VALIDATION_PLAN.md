@@ -4,15 +4,20 @@ This document records how we evaluate crawler choices, sample sizes, bias vs. va
 
 ## Quick Roadmap (Plain English)
 
-Instead of picking a huge match count upfront, we work in small steps and stop once more data stops helping:
+> **Our pipeline in one paragraph:** Since we can't risk spending hours crawling a huge dataset with the wrong collector—and complex models overfit on small data—we start with the simple model that handles small data best (`L2 Logistic Regression`, plus an optional lightweight LightGBM check) to test our 3 winning crawlers (`bfs`, `strided_hybrid`, `strided_id_gap`) on **one shared, unbiased holdout** (same exam, zero `game_id` overlap). Then we go all-in scaling the best crawler in checkpoints (`3k → 10k → 20k → up to 50k`), checking the learning curve for **both** a linear model and a tree model so we don't stop early just because the simple model flattened. When training our ~5 different ML models (including the simple baseline), we **keep tuning separate from the final test set** (using `80%` train with **5-fold `GroupKFold` by `game_id`** inside it + `20%` locked newest test—or chronological `60/20/20` / `70/15/15` once we're at `10k–50k+`), compare models using **paired `game_id`-bootstrap differences** and **probability calibration** (not just `ROC-AUC`), sanity-check the winner against **community tier lists + our own games**, optionally refit the winner on `train + val`, and export `tiers-<patch>.json`.
 
-1. **Start with the `3,224` matches we already have.** Make sure the pipeline works cleanly (no shared games between train and test), exclude Guest of Honor cards from tier cutoffs, and tune simple settings first (which features we include, how strongly we keep rare pairs from dominating) — fixing settings is free and much faster than crawling for hours.
-2. **Grow the dataset in steps, not all at once.** Move from `3k → 10k → 20k` (and only go higher if scores keep improving). For v1 (`champion + augment`), `10k–20k` matches is usually plenty; `30k–100k` is only worth considering if we later build v2 (augment-to-augment combos).
-3. **Check every step against three references:**
-   - **Our unseen, unbiased test games** (the main grade — tells us if predictions actually hold up).
-   - **The simple baseline math** (tells us whether ML is actually worth keeping).
-   - **Community tier lists + our own games** (a sanity check to catch obvious mistakes or flipped labels — not something we blindly copy).
-4. **Stop when scores level off and export `tiers-<patch>.json`.** Keep whichever wins (ML or simple baseline) and put it straight into the overlay.
+Think of the whole setup with three words:
+- **Textbook** = training data (from a crawler)
+- **Student** = ML model (Logistic Regression, LightGBM, etc.)
+- **Exam** = test set (held-out unseen matches — always kept the same inside a comparison)
+
+1. **Pick the best textbook first (small, fast).** Compare the `3` winning crawlers (`bfs`, `strided_hybrid`, `strided_id_gap`) on the **exact same unbiased exam** (`strided_id_gap` holdout, zero `game_id` overlap). *(The other 2 modes stay at `100` because their strided upgrades strictly beat them.)*
+2. **Grow the winning textbook in steps.** Move `3k → 10k → 20k → up to 50k` (restarting the League Client every ~3k–5k matches for RAM). Plot learning curves for **both** linear and tree models so we stop when scores genuinely level off.
+3. **Keep tuning separate from the final exam.** Never tune settings by peeking at the final test set:
+   - *At `3k–10k` matches:* `80%` train (**5-fold `GroupKFold` by `game_id`** inside it acts as `validation`) + `20%` **locked newest `test`**.
+   - *At `10k–50k+` matches:* either the same `80 + inner CV / 20`, or a simple chronological **`60/20/20` (`70/15/15`)** split (`oldest = train → middle = val → newest = test`).
+4. **Pick the best student (~5 model families, including the simple baseline).** Grade all models on the same locked exam using **paired `game_id`-bootstrap differences** (`ΔAUC` / `Δlog-loss`), plus a quick **calibration check** (`mean(pred) - mean(actual)`), since trees can distort probabilities even when their ranking looks good.
+5. **Sanity-check & ship.** Make sure within-rarity S–D tiers broadly agree with **community tier lists** (`arammeta`, `aramhex-data`) and **our own games**, optionally refit the winning config on `train + val`, and export `tiers-<patch>.json`.
 
 ## 1. Why We Built Our Own Collector (Community Resources Check)
 
@@ -135,3 +140,25 @@ When running Step 3, save concrete evidence so results are easy to inspect at a 
 - **Hard export gate in `train.py`:** Only write `tiers-<patch>.json` if `overlap_game_ids == 0`, `Test ROC-AUC > 0.50`, and `Test log-loss < 0.6931` (better than a 50/50 guess).
 - **Basic data tests:** Small `pytest` check confirming schema, zero unresolved augment IDs, and `GoH_*` flags before training.
 - **Later (Step 5):** Add one live overlay screenshot at the top of `README.md` and publish `tiers-<patch>.json` via **GitHub Releases**.
+
+---
+
+## 7. ML Best Practices, Guardrails & Sources (Agent Reference)
+
+Quick reminders for future Step 3 implementation, grounded in authoritative ML engineering docs:
+
+- **Shared unbiased holdout for collection comparisons:** Keep one clean, unbiased holdout set when testing crawlers; never compare models on separate per-crawler test splits. *(Google *Rules of ML* Rules #6, #34; MLCC `dividing-datasets`)*
+- **Forward-in-time + grouped splitting:** Group all 10 rows of a match by `game_id` (`GroupKFold` / `StratifiedGroupKFold`) to stop within-match leakage, and split chronologically (`oldest = train → middle = val → newest = test`) rather than putting old matches in val/test. *(scikit-learn `cross_validation.html`; Google *Rules of ML* Rules #33, #37)*
+- **Separate tuning (`val`) from final evaluation (`test`):** Never tune hyperparameters, pick features, or fit encoders/scalers on the final test set—wrap preprocessing inside a `Pipeline` and use **5-fold `GroupKFold` inside the 80% train** (or chronological `60/20/20` / `70/15/15` at `10k–50k+`). Use a fixed integer `random_state` on splitters so all models see identical folds. *(scikit-learn `common_pitfalls.html`, `plot_nested_cross_validation_iris.html`)*
+- **Single split instability below ~20k samples:** On noisy, low-AUC (`0.52–0.58`) problems, a single split can flip model rankings. Keep the final test set locked and rely on grouped CV / repeated splits during development; after choosing the winner, refit its config on `train + val` before exporting. *(Frank Harrell, *Split-Sample Model Validation*; Raschka, Part 2)*
+- **Test paired differences, not overlapping individual CIs:** Do not eyeball whether two individual CIs overlap, avoid naive paired t-tests across correlated CV folds, and avoid DeLong's test on clustered/nested rows. Use **paired match-cluster bootstrap** (resample `game_id`s, inspect the 95% CI of `ΔAUC` and `Δlog-loss`) and optionally `permutation_test_score` on tiny sets to verify signal > chance. *(Raschka `confidence-intervals-for-ml.html`; scikit-learn `plot_grid_search_stats.html`; Demler et al. 2012)*
+- **Learning curves for multiple capacities:** High-bias linear models plateau earlier than higher-capacity tree models (LightGBM/XGBoost). Plot learning curves for **both** a linear model and a tree model before deciding more data won't help. *(scikit-learn `learning_curve.html`, `plot_learning_curve.html`)*
+- **Calibration & prediction bias:** `ROC-AUC` only measures ranking. Tree ensembles can distort probabilities and heavy L2 regularization can cause prediction bias (`mean(y_pred) != mean(y_true)`). Check prediction bias + reliability diagrams (`CalibrationDisplay`); if needed, calibrate trees strictly on out-of-fold / validation predictions (`CalibratedClassifierCV`). *(scikit-learn `calibration.html`; Google MLCC `prediction-bias`, *Rules of ML* Rule #14)*
+- **Repeated-player nuance:** `game_id` grouping prevents within-match leakage. Because v1 features exclude player IDs, players don't leak directly by ID, though correlated outcomes from heavy repeat players remain a known caveat when interpreting BFS samples.
+
+### References
+- scikit-learn — [Common pitfalls and recommended practices](https://scikit-learn.org/stable/common_pitfalls.html), [Cross-validation](https://scikit-learn.org/stable/modules/cross_validation.html), [Learning curves](https://scikit-learn.org/stable/modules/learning_curve.html), [Probability calibration](https://scikit-learn.org/stable/modules/calibration.html), [Statistical comparison of models (`plot_grid_search_stats`)](https://scikit-learn.org/stable/auto_examples/model_selection/plot_grid_search_stats.html)
+- Google Developers — [Rules of Machine Learning](https://developers.google.com/machine-learning/guides/rules-of-ml), [Dividing datasets](https://developers.google.com/machine-learning/crash-course/overfitting/dividing-datasets), [Prediction bias](https://developers.google.com/machine-learning/crash-course/classification/prediction-bias)
+- Frank Harrell — [Split-Sample Model Validation](https://www.fharrell.com/post/split-val/)
+- Sebastian Raschka — [Model Evaluation, Model Selection, and Algorithm Selection (arXiv:1811.12808)](https://arxiv.org/abs/1811.12808), [Confidence Intervals for ML (2022)](https://sebastianraschka.com/blog/2022/confidence-intervals-for-ml.html)
+- Demler, Pencina & D'Agostino (2012) — [Misuse of DeLong test for nested models (PubMed 22415937)](https://pubmed.ncbi.nlm.nih.gov/22415937/)
